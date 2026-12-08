@@ -57,16 +57,25 @@ pub mod video;
 #[cfg(all(feature = "mirror", target_os = "macos"))]
 pub mod vtdec;
 
-// The PC-window simulator (`sim` feature, Windows): capture a PC window, fit
-// and encode it on the graphics card, and feed it to the goggles' sim_receiver.
-#[cfg(all(feature = "sim", windows))]
+// The PC-window simulator (`sim` feature, Windows and macOS): capture a PC
+// window, fit and encode it on the graphics hardware, and feed it to the
+// goggles' sim_receiver.
+#[cfg(all(feature = "sim", any(windows, target_os = "macos")))]
 pub mod sim;
 
-// The overlay's "PC mirroring" source (`sim` feature, Windows): capture a PC
-// window, downscale it to a small raw picture on the graphics card, and feed it
-// to the goggles' overlay corner (no encoder — the picture is small).
-#[cfg(all(feature = "sim", windows))]
+// The overlay's "PC mirroring" source (`sim` feature, Windows and macOS):
+// capture a PC window, downscale it to a small raw picture on the graphics
+// hardware, and feed it to the goggles' overlay corner (no encoder — the
+// picture is small).
+#[cfg(all(feature = "sim", any(windows, target_os = "macos")))]
 pub mod overlay_stream;
+
+// Their macOS pieces: ScreenCaptureKit (the window list and capture) and
+// VideoToolbox's H.264 encoder.
+#[cfg(all(feature = "sim", target_os = "macos"))]
+pub(crate) mod sck;
+#[cfg(all(feature = "sim", target_os = "macos"))]
+pub(crate) mod vtenc;
 
 // End-to-end display-latency estimator for the two PC→goggles paths above. Pure
 // arithmetic (no platform code), so it is not Windows-gated and its unit tests

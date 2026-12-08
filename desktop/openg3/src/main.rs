@@ -34,7 +34,7 @@ const RED: egui::Color32 = egui::Color32::from_rgb(0xFF, 0x5A, 0x4D);
 const GREEN: egui::Color32 = egui::Color32::from_rgb(0x3F, 0xC7, 0x6A);
 /// What a PC→goggles stream's figures are, on hover (full screen and overlay).
 #[cfg(pc_mirroring)]
-const FIGURES_TIP: &str = "Pictures sent a second, the stream's rate, and the latency: from Windows drawing \
+const FIGURES_TIP: &str = "Pictures sent a second, the stream's rate, and the latency: from the PC drawing \
      the window to the goggles' screen showing it. That one is measured through the LiveView, which sees the \
      goggles' screen: every 30 s while it is open, a small square in the top-left corner of the mirrored \
      picture turns black and white for 4 s, and the LiveView times each change (its own capture encodes the \
@@ -264,17 +264,17 @@ struct MainApp {
     /// the install / uninstall confirmation dialog, while it is open
     confirm: Option<Confirm>,
     /// the Overlay row's PC-mirroring picker (windows, pick, status). The data
-    /// is portable; only the streaming behind it is the Windows media backend.
+    /// is portable; only the streaming behind it is the media backend.
     overlay_pick: ui::OverlayPick,
 
-    // The Windows media backend: PC-window simulator and overlay PC mirroring.
-    // These fields, and the methods that use them, are absent without
-    // `pc_mirroring` (no `media` feature, or not Windows: macOS has the
-    // LiveView & Studio but no PC Mirroring yet — see build.rs).
+    // The media backend (Windows and macOS): PC-window simulator and overlay PC
+    // mirroring. These fields, and the methods that use them, are absent
+    // without `pc_mirroring` (no `media` feature, or another OS — see build.rs).
     /// the running PC-window simulator, while it streams
     #[cfg(pc_mirroring)]
     sim: Option<sim::Streamer>,
-    /// the windows offered to stream, and the one picked (by HWND)
+    /// the windows offered to stream, and the one picked (by its id: HWND on
+    /// Windows, CGWindowID on macOS)
     #[cfg(pc_mirroring)]
     sim_windows: Vec<sim::SimWindow>,
     #[cfg(pc_mirroring)]
@@ -294,7 +294,7 @@ struct MainApp {
     /// an overlay stream start in flight
     #[cfg(pc_mirroring)]
     overlay_rx: Option<std::sync::mpsc::Receiver<Result<overlay_stream::Streamer, String>>>,
-    /// the HWND the overlay stream runs for (to notice the user picks another)
+    /// the window the overlay stream runs for (to notice the user picks another)
     #[cfg(pc_mirroring)]
     overlay_hwnd: Option<isize>,
     /// a failed overlay start, shown under the Mod settings card
@@ -708,6 +708,11 @@ impl MainApp {
             self.overlay_pick.tip = on.then(|| FIGURES_TIP.to_string());
             self.overlay_pick.note = (on && self.no_screen_latency())
                 .then(|| "Open LiveView & Studio to see the latency to the goggles' screen: it is measured on its own.".into());
+            // no window to pick: why, where the OS says (macOS: its version, the
+            // Screen Recording permission)
+            if self.overlay_pick.windows.is_empty() && self.mod_settings.get(mods::Which::Overlay) == "pc" {
+                self.overlay_pick.note = sim::availability().err().or(self.overlay_pick.note.take());
+            }
         }
 
         let action = ui::mod_settings_ui(ui, &mut self.mod_settings, &self.wallpapers, &mut self.overlay_pick);
@@ -826,8 +831,8 @@ impl MainApp {
         ui::note(
             ui,
             "Mirror a PC window into the goggles, full screen at up to 100 img/s (the goggles' refresh rate) — \
-             for a flight simulator, for instance. Encoded on your graphics card, or on the processor where it \
-             has no encoder. The goggles' screen follows your PC screen's: 100 Hz from a 90 Hz screen up, else \
+             for a flight simulator, for instance. Encoded on your graphics hardware, or on the processor where \
+             it has no encoder. The goggles' screen follows your PC screen's: 100 Hz from a 90 Hz screen up, else \
              60 Hz.",
         );
         ui.add_space(4.0);
@@ -925,6 +930,14 @@ impl MainApp {
                 pick = None;
             }
             self.sim_pick = pick;
+            // no window to pick: why, where the OS says (macOS: its version,
+            // the Screen Recording permission)
+            if self.sim_windows.is_empty() {
+                if let Err(e) = sim::availability() {
+                    ui.add_space(4.0);
+                    ui.colored_label(RED, e);
+                }
+            }
             ui.add_space(6.0);
             // after the last stream's stop is done (it kills its tunnel's bridge)
             let stopping = self.stream_stopping();
@@ -996,8 +1009,8 @@ impl eframe::App for MainApp {
                     self.manage_section(ui, &snap, &rctx);
                     ui.add_space(12.0);
 
-                    // the on-screen video features: LiveView & Studio (Windows
-                    // and macOS), PC Mirroring (Windows only); see build.rs
+                    // the on-screen video features: LiveView & Studio and PC
+                    // Mirroring (Windows and macOS); see build.rs
                     #[cfg(liveview)]
                     {
                         let connected = snap.state.as_deref() == Some("device");

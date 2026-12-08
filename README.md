@@ -253,7 +253,7 @@ send a pull request ([CONTRIBUTING.md](CONTRIBUTING.md) first):
 
 | What | Where to start |
 |---|---|
-| **PC Mirroring on macOS** | Both apps run on Apple silicon Macs, LiveView & Studio included ([On a Mac](#on-a-mac)); what is left is PC Mirroring and the overlay's PC window: ScreenCaptureKit capture and a VideoToolbox encoder in place of `sim.rs` / `overlay_stream.rs`. See [ARCHITECTURE.md](docs/ARCHITECTURE.md) → Portability. |
+| **macOS reports** | Both apps run on Apple silicon Macs, PC Mirroring included ([On a Mac](#on-a-mac)), tried on one M3 MacBook with Goggles 3: reports from other Macs, and from the overlay's PC window, are very welcome. |
 | **Analog video mode** | Display only, no RF. My research so far is in [ANALOG.md](docs/ANALOG.md); I may pick it up again in early January 2027, and a pull request that gets there first is very welcome. |
 | **Import your own themes** | Menu and OSD themes of your own, picked from the app and pushed to the goggles like the built-in ones ([assets/themes](assets/themes)). |
 | **Import your own fonts** | Fonts of your own added to the library the installer puts on the goggles ([assets/fonts](assets/fonts)). |
@@ -336,7 +336,11 @@ from Windows and Linux with the NDK's clang).
 
 Both apps run on Apple silicon Macs (M1 and later, macOS 11+): the installer, the mod settings, the switch to ADB (no
 driver needed on a Mac) and LiveView & Studio, decoded by VideoToolbox on the chip's media engine. **PC Mirroring and
-the overlay's PC window are Windows-only for now** (see [Help wanted](#help-wanted)). To build the two app bundles:
+the overlay's PC window** need macOS 14 or later: ScreenCaptureKit captures the window and the chip's media engine
+encodes it (VideoToolbox). The first time you open the window list, macOS asks for the **Screen Recording**
+permission (System Settings › Privacy & Security › Screen & System Audio Recording; turn OpenG3 on, then reopen it);
+a rebuild keeps it. Tried with Goggles 3 on an M3 MacBook: the picture plays with nothing dropped, at the window's own
+rate up to the goggles' 100 img/s. To build the two app bundles:
 
 ```sh
 brew install --cask android-ndk android-platform-tools

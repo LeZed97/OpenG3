@@ -59,7 +59,12 @@ fn main() {
 ///   * `liveview`: the LiveView & Studio window, on the OS's own decoders
 ///     (Media Foundation on Windows, VideoToolbox on macOS);
 ///   * `pc_mirroring`: PC Mirroring and the overlay's PC window (capture and
-///     encode on the graphics card: Windows only for now).
+///     encode on the graphics hardware: Windows.Graphics.Capture + Media
+///     Foundation on Windows, ScreenCaptureKit + VideoToolbox on macOS).
+///
+/// On macOS, ScreenCaptureKit is linked weakly: it came with macOS 12.3, and
+/// the app (macOS 11 and later) must still start where it is missing — PC
+/// Mirroring then says it needs macOS 14 (`openg3_core::sim::availability`).
 fn media_cfgs() {
     println!("cargo::rustc-check-cfg=cfg(liveview)");
     println!("cargo::rustc-check-cfg=cfg(pc_mirroring)");
@@ -70,8 +75,11 @@ fn media_cfgs() {
     if os == "windows" || os == "macos" {
         println!("cargo::rustc-cfg=liveview");
     }
-    if os == "windows" {
+    if os == "windows" || os == "macos" {
         println!("cargo::rustc-cfg=pc_mirroring");
+    }
+    if os == "macos" {
+        println!("cargo::rustc-link-arg=-Wl,-weak_framework,ScreenCaptureKit");
     }
 }
 

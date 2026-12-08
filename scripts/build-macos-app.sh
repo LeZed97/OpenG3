@@ -19,8 +19,9 @@
 # UNIVERSAL=1 also builds for Intel Macs (rustup target add x86_64-apple-darwin)
 # and joins both into universal binaries.
 #
-# The apps are signed ad hoc (no Apple developer identity): macOS runs them on
-# the Mac that built them. Copied to another Mac, the first launch needs a
+# The apps are signed ad hoc (no Apple developer identity), with their bundle
+# identifier as their requirement so a rebuild keeps the permissions macOS gave
+# (Screen Recording for PC Mirroring): macOS runs them on the Mac that built them. Copied to another Mac, the first launch needs a
 # right-click › Open (or `xattr -dr com.apple.quarantine "OpenG3.app"`).
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -101,9 +102,13 @@ bundle() {
 </dict>
 </plist>
 PLIST
-    # ad hoc signature: the nested adb first, then the bundle
+    # ad hoc signature: the nested adb first, then the bundle. An ad hoc
+    # signature's own requirement is the binary's hash, which every build
+    # changes: macOS would take each rebuild for another app and drop the
+    # Screen Recording permission PC Mirroring needs. The bundle's requirement
+    # is its identifier instead, so a rebuild keeps the permission.
     codesign --force --sign - "$app/Contents/MacOS/adb"
-    codesign --force --sign - "$app"
+    codesign --force --sign - --requirements "=designated => identifier \"$id\"" "$app"
 }
 
 mkdir -p "$DIST"

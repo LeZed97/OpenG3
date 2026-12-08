@@ -30,9 +30,10 @@ A Cargo workspace:
 - **`openg3-core`** — the engine both apps share: the ADB transport (and, with the `bundled-adb` feature, the
   embedded Windows adb), USB detection and the switch to ADB mode (DUML, WinUSB driver), device status, provisioning
   helpers, the capture and the Studio servers, the shared egui interface (`ui`), and the updater (the release check
-  and the self-update). The Windows media code sits behind two features: `mirror` (the LiveView & Studio window and
-  the OBS window, decoded with Media Foundation + Direct3D 11) and `sim` (PC Mirroring: Windows.Graphics.Capture and
-  the graphics card's H.264 encoder, or Windows' software one where no card's encoder opens).
+  and the self-update). The media code sits behind two features: `mirror` (the LiveView & Studio window and the
+  OBS window, decoded with Media Foundation + Direct3D 11 on Windows, VideoToolbox on macOS) and `sim` (PC Mirroring
+  and the overlay's PC window: Windows.Graphics.Capture and the graphics card's H.264 encoder, or Windows' software
+  one where no card's encoder opens; ScreenCaptureKit and VideoToolbox's encoder on macOS).
 - **`openg3`** — the main app: install, reinstall and uninstall with boot persistence, live mod settings, the
   LiveView & Studio window, PC Mirroring and the overlay. It embeds everything the goggles need.
 - **`openg3-bridge`** — the studio-PC app: the goggles' status, the Studio output with its OSD items, and the OBS
@@ -113,7 +114,7 @@ The engine, the interface and both apps are cross-platform; only the media backe
 | | Windows | macOS |
 |---|---|---|
 | LiveView & Studio decode (`mirror` feature) | `mfdec.rs`: Media Foundation + Direct3D 11 | `vtdec.rs`: VideoToolbox |
-| PC Mirroring, the overlay's PC window (`sim` feature) | `sim.rs`, `overlay_stream.rs`: Windows.Graphics.Capture + Media Foundation encoder | not yet (ScreenCaptureKit + a VideoToolbox encoder) |
+| PC Mirroring, the overlay's PC window (`sim` feature) | `sim/win.rs`, `overlay_stream/win.rs`: Windows.Graphics.Capture + the video processor + a Media Foundation encoder | `sim/mac.rs`, `overlay_stream/mac.rs`: `sck.rs` (ScreenCaptureKit, macOS 14+) + `vtenc.rs` (VideoToolbox encoder) |
 | The switch to ADB (DUML on interface 4) | WinUSB driver, installed once | nothing to install |
 | adb | embedded (`bundled-adb`), extracted at run time | in the app bundle (`Contents/MacOS/adb`), else Homebrew's or the Android SDK's |
 | Packaging | one `.exe` each, self-updating | `scripts/build-macos-app.sh`: two `.app` bundles, signed ad hoc, no self-update |
@@ -123,6 +124,27 @@ Both decoders give [`video.rs`](../desktop/openg3-core/src/video.rs) the same in
 turns each access unit into length-prefixed NAL units; a stream joined in the middle starts on a grey picture made
 in the stream's own SPS (`h264::start_picture`), where Windows starts on a grey IDR of its own.
 
-The main app's `media` feature turns on what the target has (`desktop/openg3/build.rs`): `cfg(liveview)` on Windows
-and macOS, `cfg(pc_mirroring)` on Windows. `scripts/check.sh` lints both apps and the engine for
+PC Mirroring's protocol, pacing and figures are shared (`sim.rs`: the tunnel, `Headers` putting the SPS/PPS before
+each IDR, `Link` sending the access units and pings; `overlay_stream.rs`: the I420 pictures and their pacing); each OS
+brings its capture and encoder. On macOS, ScreenCaptureKit captures the picked window (its CGWindowID stands in for
+the HWND) already fitted on the GPU — 1920×1080 NV12 (BT.601, as the Windows video processor makes) for PC Mirroring,
+480×270 BGRA for the overlay, black bars keeping the window's shape — and a picture goes to the encoder with no copy.
+`vtenc.rs` opens the media engine's real-time mode (Main), else Apple's software encoder (Main, each picture
+completed before the next): no frame reordering, 30 Mbit/s with a 50 Mbit/s peak, an IDR every 2 s, as on Windows.
+Two things keep the stream within the goggles' decoder, which works on the receiver's 10 buffers as they are (both
+found on the goggles: PC Mirroring at ~8 img/s, nothing on screen). The media engine's low-latency mode is not used:
+its stream keeps up to 16 reference pictures and says so. And the SPS's level is capped at 4.2: VideoToolbox labels
+1080p100 level 5.1 with no VUI bitstream restriction, so the decoder sized its picture buffer for 16 pictures and
+held every buffer; at 4.2 (4 pictures) the same stream plays at 100 img/s with nothing dropped. VideoToolbox gives
+length-prefixed slices with the SPS/PPS out of band; `vtenc.rs` puts them back in Annex B, the parameter sets before
+each key frame, which is what the goggles' `sim_receiver` reads. Its test encodes synthetic pictures with every
+encoder that opens and decodes them back with `vtdec.rs`; `sck.rs` has a hands-on test of a real window
+(`cargo test -p openg3-core --features sim,mirror -- --ignored sck`, needs the Screen Recording permission).
+ScreenCaptureKit needs the user's **Screen Recording** permission, asked for the first time the window list opens;
+`scripts/build-macos-app.sh` signs ad hoc with the bundle identifier as the designated requirement (an ad hoc
+signature's own is the binary's hash), so a rebuild keeps the permission. ScreenCaptureKit (macOS 12.3)
+is linked weakly by both apps' `build.rs`, so they still start on macOS 11, where PC Mirroring says it needs macOS 14.
+
+The main app's `media` feature turns on what the target has (`desktop/openg3/build.rs`): `cfg(liveview)` and
+`cfg(pc_mirroring)` on Windows and macOS. `scripts/check.sh` lints both apps and the engine for
 `aarch64-apple-darwin` (natively on a Mac, or from Windows and Linux with the NDK's clang).

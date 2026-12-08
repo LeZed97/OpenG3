@@ -532,9 +532,10 @@ fn choice_row(ui: &mut egui::Ui, label: &str, id: &str, opts: &[mods::Opt], cur:
 /// job): the windows to offer, the one picked, and the live status to show.
 #[derive(Default)]
 pub struct OverlayPick {
-    /// windows to choose from (HWND, title), refreshed by the app as the list opens
+    /// windows to choose from (id: HWND or CGWindowID, title), refreshed by the
+    /// app as the list opens
     pub windows: Vec<(isize, String)>,
-    /// the window picked, by HWND
+    /// the window picked, by its id
     pub pick: Option<isize>,
     /// the list was open on the last frame (so it is re-read only as it opens)
     pub list_open: bool,
