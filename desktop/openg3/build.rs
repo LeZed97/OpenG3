@@ -32,6 +32,7 @@ const ARTIFACTS: &[(&str, &str)] = &[
 ];
 
 fn main() {
+    media_cfgs();
     let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
     let repo = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
         .join("..")
@@ -50,6 +51,27 @@ fn main() {
         }
         std::fs::copy(&src, out.join(name))
             .unwrap_or_else(|e| panic!("staging {name}: {e} (from {})", src.display()));
+    }
+}
+
+/// Which on-screen video features this build has, from the `media` feature and
+/// the target OS (not this script's own, so cross-builds get it right):
+///   * `liveview`: the LiveView & Studio window, on the OS's own decoders
+///     (Media Foundation on Windows, VideoToolbox on macOS);
+///   * `pc_mirroring`: PC Mirroring and the overlay's PC window (capture and
+///     encode on the graphics card: Windows only for now).
+fn media_cfgs() {
+    println!("cargo::rustc-check-cfg=cfg(liveview)");
+    println!("cargo::rustc-check-cfg=cfg(pc_mirroring)");
+    if std::env::var_os("CARGO_FEATURE_MEDIA").is_none() {
+        return;
+    }
+    let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    if os == "windows" || os == "macos" {
+        println!("cargo::rustc-cfg=liveview");
+    }
+    if os == "windows" {
+        println!("cargo::rustc-cfg=pc_mirroring");
     }
 }
 

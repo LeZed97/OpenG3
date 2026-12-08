@@ -35,21 +35,27 @@ pub mod usb;
 #[cfg(feature = "ui")]
 pub mod ui;
 
-// The LiveView & Studio window (`mirror` feature, Windows): Windows' own
-// decoders on the graphics card, the stream relayed from the goggles' capture,
-// the remote, the window itself, and the OBS window it shares with the Bridge.
-#[cfg(all(feature = "mirror", windows))]
+// The LiveView & Studio window (`mirror` feature, Windows and macOS): the
+// OS's own decoders on the graphics hardware (Media Foundation + Direct3D 11 on
+// Windows, VideoToolbox on macOS), the stream relayed from the goggles'
+// capture, the remote, the window itself, and the OBS window it shares with the
+// Bridge.
+#[cfg(all(feature = "mirror", any(windows, target_os = "macos")))]
 pub mod keys;
 #[cfg(all(feature = "mirror", windows))]
 pub mod mfdec;
-#[cfg(all(feature = "mirror", windows))]
+#[cfg(all(feature = "mirror", any(windows, target_os = "macos")))]
 pub mod mirror;
-#[cfg(all(feature = "mirror", windows))]
+#[cfg(all(feature = "mirror", any(windows, target_os = "macos")))]
+pub mod nv12;
+#[cfg(all(feature = "mirror", any(windows, target_os = "macos")))]
 pub mod obs;
-#[cfg(all(feature = "mirror", windows))]
+#[cfg(all(feature = "mirror", any(windows, target_os = "macos")))]
 pub mod stream;
-#[cfg(all(feature = "mirror", windows))]
+#[cfg(all(feature = "mirror", any(windows, target_os = "macos")))]
 pub mod video;
+#[cfg(all(feature = "mirror", target_os = "macos"))]
+pub mod vtdec;
 
 // The PC-window simulator (`sim` feature, Windows): capture a PC window, fit
 // and encode it on the graphics card, and feed it to the goggles' sim_receiver.

@@ -103,13 +103,26 @@ without an account.
 ### Packaging
 
 Each app is one self-contained executable — no installer, no registry: the main app embeds the goggles' files and
-adb, the Bridge embeds adb. Settings live in the user's data folder: `%LOCALAPPDATA%\OpenG3`,
+adb, the Bridge embeds adb (on macOS, adb sits in each app bundle instead). Settings live in the user's data folder: `%LOCALAPPDATA%\OpenG3`,
 `~/Library/Application Support/OpenG3`, or `$XDG_DATA_HOME/OpenG3`.
 
-### Portability — macOS, open to pull requests
+### Portability — macOS
 
-The engine, the interface and both apps are cross-platform; only the media backends are per-OS. Today
-`scripts/check.sh` builds the main app without the Windows media code (`--no-default-features`) and compile-checks
-both apps and the engine for `aarch64-apple-darwin` (natively on a Mac, or from Windows and Linux with the NDK's
-clang). What macOS still needs: a VideoToolbox decoder (the LiveView, the OBS window), ScreenCaptureKit and
-VideoToolbox for PC Mirroring, the macOS adb redistributable, and app bundles.
+The engine, the interface and both apps are cross-platform; only the media backends are per-OS:
+
+| | Windows | macOS |
+|---|---|---|
+| LiveView & Studio decode (`mirror` feature) | `mfdec.rs`: Media Foundation + Direct3D 11 | `vtdec.rs`: VideoToolbox |
+| PC Mirroring, the overlay's PC window (`sim` feature) | `sim.rs`, `overlay_stream.rs`: Windows.Graphics.Capture + Media Foundation encoder | not yet (ScreenCaptureKit + a VideoToolbox encoder) |
+| The switch to ADB (DUML on interface 4) | WinUSB driver, installed once | nothing to install |
+| adb | embedded (`bundled-adb`), extracted at run time | in the app bundle (`Contents/MacOS/adb`), else Homebrew's or the Android SDK's |
+| Packaging | one `.exe` each, self-updating | `scripts/build-macos-app.sh`: two `.app` bundles, signed ad hoc, no self-update |
+
+Both decoders give [`video.rs`](../desktop/openg3-core/src/video.rs) the same interface and NV12 pictures
+(`nv12.rs`). VideoToolbox takes its parameter sets out of band, so `vtdec.rs` keeps the stream's SPS/PPS (VPS) and
+turns each access unit into length-prefixed NAL units; a stream joined in the middle starts on a grey picture made
+in the stream's own SPS (`h264::start_picture`), where Windows starts on a grey IDR of its own.
+
+The main app's `media` feature turns on what the target has (`desktop/openg3/build.rs`): `cfg(liveview)` on Windows
+and macOS, `cfg(pc_mirroring)` on Windows. `scripts/check.sh` lints both apps and the engine for
+`aarch64-apple-darwin` (natively on a Mac, or from Windows and Linux with the NDK's clang).

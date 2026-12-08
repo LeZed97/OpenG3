@@ -33,3 +33,6 @@ desktop.ini
 **/stock_frames/
 # Third-party redistributables that ARE allowed live under third_party/
 # and are force-added there with their NOTICE.
+
+# --- macOS app bundles (scripts/build-macos-app.sh) ---
+/dist/

@@ -29,9 +29,9 @@ echo "[desktop] build…"
 echo "[desktop] snapshot renders (lint only)…"
 ( cd "$ROOT/desktop" && cargo clippy -p openg3-core --features snapshot,mirror,update --all-targets -- -D warnings )
 
-# Keep the apps portable (a macOS/Linux build has no Windows media backend): the
-# main app must still compile and lint clean without its `media` feature. Runs
-# from any host — it just disables the Windows-only video features.
+# Keep the apps portable (Linux has no media backend; macOS has no PC Mirroring):
+# the main app must still compile and lint clean without its `media` feature.
+# Runs from any host — it just disables the per-OS video features.
 echo "[desktop] portable build (no media backend)…"
 ( cd "$ROOT/desktop" && cargo clippy -p openg3 --no-default-features --all-targets -- -D warnings )
 
@@ -43,8 +43,10 @@ echo "[desktop] portable build (no media backend)…"
 MAC=aarch64-apple-darwin
 mac_clippy() {
     cd "$ROOT/desktop"
+    # the apps as shipped on a Mac (LiveView & Studio on VideoToolbox), and without media
+    cargo clippy -p openg3 -p openg3-bridge --target $MAC --all-targets -- -D warnings
     cargo clippy -p openg3 -p openg3-bridge --no-default-features --target $MAC --all-targets -- -D warnings
-    cargo clippy -p openg3-core --features ui,update --target $MAC --all-targets -- -D warnings
+    cargo clippy -p openg3-core --features ui,update,mirror --target $MAC --all-targets -- -D warnings
 }
 if ! rustup target list --installed 2>/dev/null | grep -qx "$MAC"; then
     echo "[desktop] macOS check skipped — rustup target add $MAC"

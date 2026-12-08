@@ -217,17 +217,17 @@ pub struct Output {
     pub frames: AtomicU32,
     /// what keeps OpenG3 from decoding the drone's video (no OBS window, no
     /// start picture), None while it decodes
-    #[cfg(all(feature = "mirror", windows))]
+    #[cfg(all(feature = "mirror", any(windows, target_os = "macos")))]
     decoding: Arc<Mutex<Option<String>>>,
     /// the window OBS captures
-    #[cfg(all(feature = "mirror", windows))]
+    #[cfg(all(feature = "mirror", any(windows, target_os = "macos")))]
     window: Window,
 }
 
 /// The window OBS captures ("Window Capture"): the drone's video decoded here
 /// (with no player delay: OBS's own decoder holds about 21 frames back, 0.7 s
 /// at 30 img/s) and the picked OSD items.
-#[cfg(all(feature = "mirror", windows))]
+#[cfg(all(feature = "mirror", any(windows, target_os = "macos")))]
 #[derive(Clone, Default)]
 struct Window {
     on: Arc<AtomicBool>,
@@ -244,16 +244,16 @@ impl Output {
         let video = Arc::new(Mutex::new(crate::ts::Server::start(VIDEO_PORT)?));
         // two seconds of the drone's frames at 60 img/s
         let (joiner, rx) = mpsc::sync_channel(120);
-        #[cfg(all(feature = "mirror", windows))]
+        #[cfg(all(feature = "mirror", any(windows, target_os = "macos")))]
         let (window, decoding) = (Window::default(), Arc::new(Mutex::new(None)));
         {
             let video = video.clone();
-            #[cfg(all(feature = "mirror", windows))]
+            #[cfg(all(feature = "mirror", any(windows, target_os = "macos")))]
             {
                 let (window, decoding) = (window.clone(), decoding.clone());
                 std::thread::spawn(move || join_players(rx, video, window, decoding));
             }
-            #[cfg(not(all(feature = "mirror", windows)))]
+            #[cfg(not(all(feature = "mirror", any(windows, target_os = "macos"))))]
             std::thread::spawn(move || join_players(rx, video));
         }
         let layer = Arc::new((Mutex::new(Layer { look, zones: Vec::new(), version: 0, stats: None }), Condvar::new()));
@@ -287,16 +287,16 @@ impl Output {
             latency_ms: Mutex::new(None),
             status: Mutex::new("waiting for the drone's video…".into()),
             frames: AtomicU32::new(0),
-            #[cfg(all(feature = "mirror", windows))]
+            #[cfg(all(feature = "mirror", any(windows, target_os = "macos")))]
             decoding,
-            #[cfg(all(feature = "mirror", windows))]
+            #[cfg(all(feature = "mirror", any(windows, target_os = "macos")))]
             window,
         })
     }
 
     /// The OBS window is open (pictures wanted, `ctx` repainted when one is
     /// ready) or closed (`None`).
-    #[cfg(all(feature = "mirror", windows))]
+    #[cfg(all(feature = "mirror", any(windows, target_os = "macos")))]
     pub fn set_window(&self, ctx: Option<&eframe::egui::Context>) {
         self.window.on.store(ctx.is_some(), Ordering::Relaxed);
         *self.window.ctx.lock().unwrap() = ctx.cloned();
@@ -306,14 +306,14 @@ impl Output {
     }
 
     /// The newest picture of the drone's for the OBS window.
-    #[cfg(all(feature = "mirror", windows))]
+    #[cfg(all(feature = "mirror", any(windows, target_os = "macos")))]
     pub fn take_screen(&self) -> Option<eframe::egui::ColorImage> {
         self.window.screen.lock().unwrap().take()
     }
 
     /// The OSD zones the OBS window lacks, given the ones it has (see `news`),
     /// the colour to paint them in, and the figures to show ("" for none).
-    #[cfg(all(feature = "mirror", windows))]
+    #[cfg(all(feature = "mirror", any(windows, target_os = "macos")))]
     // the OSD zones to (re)draw, the zones gone, the colour, and the stats line
     #[allow(clippy::type_complexity)]
     pub fn osd_news(&self, sent: &mut Vec<(u16, u16, u32)>) -> (Vec<OsdPatch>, Vec<(u16, u16)>, Option<[u8; 3]>, String) {
@@ -390,12 +390,12 @@ impl Output {
     /// the pictures handed to the OBS window (with why it does not decode, if so).
     pub fn diag(&self) -> String {
         let n = self.frames.load(Ordering::Relaxed);
-        #[cfg(all(feature = "mirror", windows))]
+        #[cfg(all(feature = "mirror", any(windows, target_os = "macos")))]
         let extra = {
             let why = self.decoding.lock().unwrap().clone().map(|e| format!(" ({e})")).unwrap_or_default();
             format!(" obs_pics={}{why}", self.window.shown.load(Ordering::Relaxed))
         };
-        #[cfg(not(all(feature = "mirror", windows)))]
+        #[cfg(not(all(feature = "mirror", any(windows, target_os = "macos"))))]
         let extra = String::new();
         format!("studio_in={n}{extra}")
     }
@@ -473,7 +473,7 @@ impl Output {
             (v.playing(), v.waiting())
         };
         let status = self.status.lock().unwrap().clone();
-        #[cfg(all(feature = "mirror", windows))]
+        #[cfg(all(feature = "mirror", any(windows, target_os = "macos")))]
         let status = self.decoding.lock().unwrap().clone().unwrap_or(status);
         Stats {
             fps,
@@ -526,7 +526,7 @@ impl ParamSets {
 /// Without a full picture a player waits (gradual-intra-refresh H.264 carries
 /// none until a resync). The optional decode feature synthesizes a lossless
 /// start picture so an H.264 player can join at any time. Ends with the output.
-#[cfg(not(all(feature = "mirror", windows)))]
+#[cfg(not(all(feature = "mirror", any(windows, target_os = "macos"))))]
 fn join_players(rx: mpsc::Receiver<(u64, Arc<Vec<u8>>)>, video: Arc<Mutex<crate::ts::Server>>) {
     let mut codec: Option<Codec> = None;
     let mut ps = ParamSets::default();
@@ -555,7 +555,7 @@ fn join_players(rx: mpsc::Receiver<(u64, Arc<Vec<u8>>)>, video: Arc<Mutex<crate:
 /// current picture (`h264::start_picture`: lossless); it gets a few more during
 /// its first seconds (`ts::Server::warm`), then the drone's frames as they are.
 /// Also the OBS window. Ends with the output.
-#[cfg(all(feature = "mirror", windows))]
+#[cfg(all(feature = "mirror", any(windows, target_os = "macos")))]
 fn join_players(
     rx: mpsc::Receiver<(u64, Arc<Vec<u8>>)>,
     video: Arc<Mutex<crate::ts::Server>>,
@@ -564,9 +564,18 @@ fn join_players(
 ) {
     use std::collections::VecDeque;
     // below the pilot's LiveView: it never takes the processor from it
+    #[cfg(windows)]
     unsafe {
         use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    }
+    #[cfg(target_os = "macos")]
+    unsafe {
+        extern "C" {
+            fn pthread_set_qos_class_self_np(qos: u32, relative_priority: i32) -> i32;
+        }
+        // QOS_CLASS_UTILITY: below the LiveView's default class
+        let _ = pthread_set_qos_class_self_np(0x11, 0);
     }
     let mut codec: Option<Codec> = None;
     let mut dec: Option<crate::video::Decoder> = None;
@@ -661,7 +670,7 @@ fn covered(p: &OsdPatch) -> bool {
 
 /// A zone for the OBS window: premultiplied RGBA (egui's); with `color`, every
 /// pixel takes that colour at its own brightness, as on the OBS page.
-#[cfg(all(feature = "mirror", windows))]
+#[cfg(all(feature = "mirror", any(windows, target_os = "macos")))]
 pub fn zone_image(p: &OsdPatch, color: Option<[u8; 3]>) -> eframe::egui::ColorImage {
     let mut px = Vec::with_capacity(p.px.len());
     for q in p.px.chunks_exact(4) {
@@ -940,7 +949,7 @@ impl Control {
     }
 
     /// The running output, for the OBS window ([`crate::obs`]).
-    #[cfg(all(feature = "mirror", windows))]
+    #[cfg(all(feature = "mirror", any(windows, target_os = "macos")))]
     pub(crate) fn output(&self) -> Option<&Output> {
         self.session.as_ref().map(|s| &*s.output)
     }

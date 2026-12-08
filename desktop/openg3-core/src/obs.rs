@@ -7,7 +7,7 @@
 //!
 //! Shared by the main app's LiveView & Studio window and the Bridge. The Studio
 //! output decodes the drone's video for it, on the graphics card, only while it
-//! is open (Media Foundation + Direct3D 11: Windows for now).
+//! is open (Media Foundation + Direct3D 11 on Windows, VideoToolbox on macOS).
 
 use std::time::Duration;
 

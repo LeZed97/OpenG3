@@ -16,22 +16,24 @@ mod wallpaper;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-#[cfg(feature = "media")]
+#[cfg(liveview)]
 use std::time::Instant;
 
 use eframe::egui;
 use openg3_core::adb::{self, Adb};
 use openg3_core::ui::{self, Poller};
-#[cfg(feature = "media")]
+#[cfg(liveview)]
 use openg3_core::mirror::{self, Hooks, MirrorWindow};
-#[cfg(feature = "media")]
-use openg3_core::{capture, overlay_stream, sim};
+#[cfg(liveview)]
+use openg3_core::capture;
+#[cfg(pc_mirroring)]
+use openg3_core::{overlay_stream, sim};
 use openg3_core::{duml, mods, studio, usb};
 
 const RED: egui::Color32 = egui::Color32::from_rgb(0xFF, 0x5A, 0x4D);
 const GREEN: egui::Color32 = egui::Color32::from_rgb(0x3F, 0xC7, 0x6A);
 /// What a PC→goggles stream's figures are, on hover (full screen and overlay).
-#[cfg(feature = "media")]
+#[cfg(pc_mirroring)]
 const FIGURES_TIP: &str = "Pictures sent a second, the stream's rate, and the latency: from Windows drawing \
      the window to the goggles' screen showing it. That one is measured through the LiveView, which sees the \
      goggles' screen: every 30 s while it is open, a small square in the top-left corner of the mirrored \
@@ -40,7 +42,7 @@ const FIGURES_TIP: &str = "Pictures sent a second, the stream's rate, and the la
      up to where the goggles take the picture in (their decoder, or the interface for the overlay).";
 /// How often the latency to the goggles' screen is measured again while the
 /// LiveView shows that screen.
-#[cfg(feature = "media")]
+#[cfg(pc_mirroring)]
 const REMEASURE: Duration = Duration::from_secs(30);
 
 fn main() -> eframe::Result<()> {
@@ -232,12 +234,12 @@ struct MainApp {
     poller: Poller,
     updater: ui::Updater,
     adb: Arc<Adb>,
-    /// the LiveView & Studio window, while it is open (Windows media backend)
-    #[cfg(feature = "media")]
+    /// the LiveView & Studio window, while it is open (`liveview`: Windows, macOS)
+    #[cfg(liveview)]
     mirror: Option<MirrorWindow>,
     /// the app closes once the LiveView & Studio window's capture is stopped
     /// (at the latest then)
-    #[cfg(feature = "media")]
+    #[cfg(liveview)]
     close_at: Option<Instant>,
     job: Option<Job>,
     note: Option<(bool, String)>,
@@ -266,49 +268,50 @@ struct MainApp {
     overlay_pick: ui::OverlayPick,
 
     // The Windows media backend: PC-window simulator and overlay PC mirroring.
-    // These fields, and the methods that use them, are absent without the
-    // `media` feature (e.g. a macOS build, until a per-OS backend lands).
+    // These fields, and the methods that use them, are absent without
+    // `pc_mirroring` (no `media` feature, or not Windows: macOS has the
+    // LiveView & Studio but no PC Mirroring yet — see build.rs).
     /// the running PC-window simulator, while it streams
-    #[cfg(feature = "media")]
+    #[cfg(pc_mirroring)]
     sim: Option<sim::Streamer>,
     /// the windows offered to stream, and the one picked (by HWND)
-    #[cfg(feature = "media")]
+    #[cfg(pc_mirroring)]
     sim_windows: Vec<sim::SimWindow>,
-    #[cfg(feature = "media")]
+    #[cfg(pc_mirroring)]
     sim_pick: Option<isize>,
     /// a simulator start in flight (Streamer::start blocks on the goggles + card)
-    #[cfg(feature = "media")]
+    #[cfg(pc_mirroring)]
     sim_rx: Option<std::sync::mpsc::Receiver<Result<sim::Streamer, String>>>,
-    #[cfg(feature = "media")]
+    #[cfg(pc_mirroring)]
     sim_note: Option<(bool, String)>,
     /// the window list's drop-down was open last frame (it is read again
     /// each time it opens)
-    #[cfg(feature = "media")]
+    #[cfg(pc_mirroring)]
     sim_list_open: bool,
     /// the running overlay PC-mirroring streamer, while it streams
-    #[cfg(feature = "media")]
+    #[cfg(pc_mirroring)]
     overlay: Option<overlay_stream::Streamer>,
     /// an overlay stream start in flight
-    #[cfg(feature = "media")]
+    #[cfg(pc_mirroring)]
     overlay_rx: Option<std::sync::mpsc::Receiver<Result<overlay_stream::Streamer, String>>>,
     /// the HWND the overlay stream runs for (to notice the user picks another)
-    #[cfg(feature = "media")]
+    #[cfg(pc_mirroring)]
     overlay_hwnd: Option<isize>,
     /// a failed overlay start, shown under the Mod settings card
-    #[cfg(feature = "media")]
+    #[cfg(pc_mirroring)]
     overlay_note: Option<String>,
     /// a PC→goggles stream (PC Mirroring or the overlay's) stopping off the UI
     /// thread; the next one starts once it is done (see `stop_stream`)
-    #[cfg(feature = "media")]
+    #[cfg(pc_mirroring)]
     stream_stopping: Option<std::thread::JoinHandle<()>>,
     /// PC Mirroring's latency to the goggles' screen (full screen or the
     /// overlay's), measured through the LiveView (shared by the streams and the
     /// LiveView & Studio window)
-    #[cfg(feature = "media")]
+    #[cfg(pc_mirroring)]
     display_probe: Arc<openg3_core::latency::DisplayProbe>,
     /// when the running stream's last latency measurement started (None: none
     /// yet), see `auto_measure`
-    #[cfg(feature = "media")]
+    #[cfg(pc_mirroring)]
     measured_at: Option<Instant>,
 }
 
@@ -323,9 +326,9 @@ impl MainApp {
         Self {
             updater: ui::Updater::start(&ctx, openg3_core::update::App::Main, env!("CARGO_PKG_VERSION")),
             poller: Poller::start(ctx),
-            #[cfg(feature = "media")]
+            #[cfg(liveview)]
             mirror: None,
-            #[cfg(feature = "media")]
+            #[cfg(liveview)]
             close_at: None,
             adb,
             job: None,
@@ -342,31 +345,31 @@ impl MainApp {
             switch_error: None,
             confirm: None,
             overlay_pick: ui::OverlayPick::default(),
-            #[cfg(feature = "media")]
+            #[cfg(pc_mirroring)]
             sim: None,
-            #[cfg(feature = "media")]
+            #[cfg(pc_mirroring)]
             sim_windows: Vec::new(),
-            #[cfg(feature = "media")]
+            #[cfg(pc_mirroring)]
             sim_pick: None,
-            #[cfg(feature = "media")]
+            #[cfg(pc_mirroring)]
             sim_rx: None,
-            #[cfg(feature = "media")]
+            #[cfg(pc_mirroring)]
             sim_note: None,
-            #[cfg(feature = "media")]
+            #[cfg(pc_mirroring)]
             sim_list_open: false,
-            #[cfg(feature = "media")]
+            #[cfg(pc_mirroring)]
             overlay: None,
-            #[cfg(feature = "media")]
+            #[cfg(pc_mirroring)]
             overlay_rx: None,
-            #[cfg(feature = "media")]
+            #[cfg(pc_mirroring)]
             overlay_hwnd: None,
-            #[cfg(feature = "media")]
+            #[cfg(pc_mirroring)]
             overlay_note: None,
-            #[cfg(feature = "media")]
+            #[cfg(pc_mirroring)]
             stream_stopping: None,
-            #[cfg(feature = "media")]
+            #[cfg(pc_mirroring)]
             display_probe: Arc::new(Default::default()),
-            #[cfg(feature = "media")]
+            #[cfg(pc_mirroring)]
             measured_at: None,
         }
     }
@@ -493,7 +496,7 @@ impl MainApp {
     /// seconds when the goggles lag, during which the window stopped
     /// responding and Windows closed the app. The next stream starts once this
     /// is done ([`Self::stream_stopping`]): the stop kills its tunnel's bridge.
-    #[cfg(feature = "media")]
+    #[cfg(pc_mirroring)]
     fn stop_stream(&mut self, stream: impl Send + 'static) {
         let before = self.stream_stopping.take();
         self.stream_stopping = Some(std::thread::spawn(move || {
@@ -505,7 +508,7 @@ impl MainApp {
     }
 
     /// A stream stop still running ([`Self::stop_stream`]).
-    #[cfg(feature = "media")]
+    #[cfg(pc_mirroring)]
     fn stream_stopping(&mut self) -> bool {
         if self.stream_stopping.as_ref().is_some_and(|h| h.is_finished()) {
             self.stream_stopping = None;
@@ -513,12 +516,15 @@ impl MainApp {
         self.stream_stopping.is_some()
     }
 
-    #[cfg(feature = "media")]
+    #[cfg(liveview)]
     fn open_mirror(&mut self, ctx: &egui::Context) {
         let hooks = Hooks {
             streamer: Arc::new(install::ensure_streamer),
             start_capture: Arc::new(|adb: &Adb, log: &dyn Fn(String)| install::start_capture(adb, log)),
+            #[cfg(pc_mirroring)]
             display_probe: Some(self.display_probe.clone()),
+            #[cfg(not(pc_mirroring))]
+            display_probe: None,
         };
         self.mirror = Some(MirrorWindow::open(self.adb.clone(), ctx, hooks));
     }
@@ -527,7 +533,7 @@ impl MainApp {
     /// PC→goggles stream runs and the LiveView shows that screen: at once, then
     /// every [`REMEASURE`]. The square shows in the picture's top-left corner:
     /// the screen's for the full screen, the overlay corner's for the overlay.
-    #[cfg(feature = "media")]
+    #[cfg(pc_mirroring)]
     fn auto_measure(&mut self) {
         let at = if self.sim.is_some() {
             (0, 0)
@@ -547,7 +553,7 @@ impl MainApp {
     /// A stream's figures: pictures a second, rate, then the latency — to the
     /// goggles' screen once measured, else (none measured yet) `echo` (ms), up
     /// to where the goggles take the picture in (`to`).
-    #[cfg(feature = "media")]
+    #[cfg(pc_mirroring)]
     fn figures(&self, st: &sim::SimStats, to: &str) -> String {
         let latency = match (self.display_probe.state(), st.e2e_ms) {
             ((_, Some(ms)), _) => format!(" · {ms:.0} ms to the screen"),
@@ -559,7 +565,7 @@ impl MainApp {
     }
 
     /// No figure to the goggles' screen yet, and no LiveView to measure one.
-    #[cfg(feature = "media")]
+    #[cfg(pc_mirroring)]
     fn no_screen_latency(&self) -> bool {
         self.display_probe.state() == (false, None) && !self.mirror.as_ref().is_some_and(|m| m.sees_screen())
     }
@@ -568,7 +574,7 @@ impl MainApp {
     /// and the picked window. Called every frame (so it also stops on a
     /// disconnect, when the settings card does not draw). The overlay and the
     /// full-screen PC Mirroring never stream together.
-    #[cfg(feature = "media")]
+    #[cfg(pc_mirroring)]
     fn manage_overlay_stream(&mut self, snap: &ui::Snapshot, ctx: &egui::Context) {
         // collect a start that finished
         if let Some(rx) = &self.overlay_rx {
@@ -678,7 +684,7 @@ impl MainApp {
         // the live status under the Overlay row (shown only when its PC
         // mirroring mode is on). Without the media backend there is no PC
         // mirroring, so no status.
-        #[cfg(feature = "media")]
+        #[cfg(pc_mirroring)]
         {
             self.overlay_pick.status = if self.sim.is_some() || self.sim_rx.is_some() {
                 Some("Stop full-screen PC Mirroring first — they cannot run together.".into())
@@ -696,7 +702,7 @@ impl MainApp {
         // what the figures are, and how to get the latency to the screen (the
         // overlay echoes each picture as the interface takes it in: what shows
         // it comes after)
-        #[cfg(feature = "media")]
+        #[cfg(pc_mirroring)]
         {
             let on = self.overlay.is_some();
             self.overlay_pick.tip = on.then(|| FIGURES_TIP.to_string());
@@ -706,7 +712,7 @@ impl MainApp {
 
         let action = ui::mod_settings_ui(ui, &mut self.mod_settings, &self.wallpapers, &mut self.overlay_pick);
         // the overlay's window list is read again each time its drop-down opens
-        #[cfg(feature = "media")]
+        #[cfg(pc_mirroring)]
         if self.overlay_pick.just_opened {
             self.overlay_pick.windows = sim::list_windows().into_iter().map(|w| (w.hwnd, w.title)).collect();
             ui.ctx().request_repaint();
@@ -717,7 +723,7 @@ impl MainApp {
         {
             self.overlay_pick.pick = None;
         }
-        #[cfg(feature = "media")]
+        #[cfg(pc_mirroring)]
         if let Some(e) = &self.overlay_note {
             ui.add_space(4.0);
             ui.colored_label(RED, format!("Overlay: {e}"));
@@ -766,7 +772,7 @@ impl MainApp {
     }
 
     /// The button that opens (or closes) the LiveView & Studio window.
-    #[cfg(feature = "media")]
+    #[cfg(liveview)]
     fn live_section(&mut self, ui: &mut egui::Ui, connected: bool, studio_on: bool, ctx: &egui::Context) {
         ui::note(
             ui,
@@ -815,7 +821,7 @@ impl MainApp {
 
     /// PC mirroring: pick a window, encode it on the graphics card and play it
     /// full screen in the goggles through their own hardware decoder.
-    #[cfg(feature = "media")]
+    #[cfg(pc_mirroring)]
     fn sim_section(&mut self, ui: &mut egui::Ui, connected: bool, studio_on: bool, ctx: &egui::Context) {
         ui::note(
             ui,
@@ -966,7 +972,7 @@ impl eframe::App for MainApp {
         let snap = self.poller.snapshot();
         let rctx = ctx.clone();
         self.poll_job();
-        #[cfg(feature = "media")]
+        #[cfg(pc_mirroring)]
         {
             self.manage_overlay_stream(&snap, ctx);
             self.auto_measure();
@@ -990,16 +996,19 @@ impl eframe::App for MainApp {
                     self.manage_section(ui, &snap, &rctx);
                     ui.add_space(12.0);
 
-                    // the on-screen video features (Windows media backend);
-                    // absent on a build without it (e.g. macOS for now)
-                    #[cfg(feature = "media")]
+                    // the on-screen video features: LiveView & Studio (Windows
+                    // and macOS), PC Mirroring (Windows only); see build.rs
+                    #[cfg(liveview)]
                     {
                         let connected = snap.state.as_deref() == Some("device");
                         let studio_on = snap.studio();
                         ui::card(ui, "LiveView & Studio", |ui| self.live_section(ui, connected, studio_on, &rctx));
                         ui.add_space(10.0);
-                        ui::card(ui, "PC Mirroring", |ui| self.sim_section(ui, connected, studio_on, &rctx));
-                        ui.add_space(10.0);
+                        #[cfg(pc_mirroring)]
+                        {
+                            ui::card(ui, "PC Mirroring", |ui| self.sim_section(ui, connected, studio_on, &rctx));
+                            ui.add_space(10.0);
+                        }
                     }
 
                     ui::card(ui, "Mod settings", |ui| self.settings_section(ui, &snap));
@@ -1009,7 +1018,7 @@ impl eframe::App for MainApp {
         });
 
         // the LiveView & Studio window, in a viewport of its own
-        #[cfg(feature = "media")]
+        #[cfg(liveview)]
         if let Some(m) = &mut self.mirror {
             if !m.show(ctx) {
                 self.mirror = None;
@@ -1020,7 +1029,7 @@ impl eframe::App for MainApp {
         // first, as closing the window does (the goggles would keep it running
         // otherwise), then closes — at the latest after 15 s, should the
         // goggles not answer.
-        #[cfg(feature = "media")]
+        #[cfg(liveview)]
         {
             let closing = ctx.input(|i| i.viewport().close_requested());
             if closing && self.close_at.is_none() && (self.mirror.is_some() || mirror::stopping()) {

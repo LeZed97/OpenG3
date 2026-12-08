@@ -302,7 +302,13 @@ pub fn enable_adb(log: Log<'_>) -> Result<(), String> {
     let dev = info.open().map_err(|e| format!("USB open: {e}"))?;
     let iface = dev
         .claim_interface(DUML_IFACE)
-        .map_err(|e| format!("interface 4 not available ({e}). WinUSB driver missing, or DJI Assistant holding it?"))?;
+        .map_err(|e| {
+            if cfg!(windows) {
+                format!("interface 4 not available ({e}). WinUSB driver missing, or DJI Assistant holding it?")
+            } else {
+                format!("interface 4 not available ({e}). Is DJI Assistant (or another app) holding the goggles?")
+            }
+        })?;
 
     drain(&iface);
     log("DUML handshake…".into());

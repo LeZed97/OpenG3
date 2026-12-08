@@ -5,7 +5,8 @@
 //!
 //! The caller provides the path to an `adb` binary: [`bundled`] (with the
 //! `bundled-adb` feature, Windows embeds the redistributable from
-//! `third_party/adb/win`, Apache-2.0), or [`locate`] (next to the exe, or on
+//! `third_party/adb/win`, Apache-2.0), or [`locate`] (next to the exe — inside
+//! a macOS app bundle, `Contents/MacOS/adb` — in the OS's usual places, or on
 //! `PATH`).
 
 use std::path::{Path, PathBuf};
@@ -187,7 +188,8 @@ fn extract_bundled() -> Result<PathBuf, String> {
 }
 
 /// Locate an `adb` executable: next to the current exe (optionally under a
-/// `third_party/adb` subfolder), else fall back to `adb` on `PATH`.
+/// `third_party/adb` subfolder), else in the usual install places of the OS
+/// (see [`system_candidates`]), else fall back to `adb` on `PATH`.
 pub fn locate() -> PathBuf {
     let name = if cfg!(windows) { "adb.exe" } else { "adb" };
     if let Ok(cur) = std::env::current_exe() {
@@ -199,5 +201,30 @@ pub fn locate() -> PathBuf {
             }
         }
     }
-    PathBuf::from(name)
+    system_candidates().into_iter().find(|c| c.is_file()).unwrap_or_else(|| PathBuf::from(name))
+}
+
+/// Where adb usually is on this OS outside `PATH`. A macOS app started from the
+/// Finder or the Dock does not get the shell's `PATH`, so Homebrew's adb
+/// (`brew install --cask android-platform-tools`) and the Android SDK's are
+/// looked for by name.
+fn system_candidates() -> Vec<PathBuf> {
+    let mut v = Vec::new();
+    if cfg!(target_os = "macos") {
+        v.push(PathBuf::from("/opt/homebrew/bin/adb"));
+        v.push(PathBuf::from("/usr/local/bin/adb"));
+    }
+    if !cfg!(windows) {
+        let sdk = std::env::var_os("ANDROID_HOME").or_else(|| std::env::var_os("ANDROID_SDK_ROOT")).map(PathBuf::from);
+        let home_sdk = std::env::var_os("HOME").map(|h| {
+            let h = PathBuf::from(h);
+            if cfg!(target_os = "macos") {
+                h.join("Library/Android/sdk")
+            } else {
+                h.join("Android/Sdk")
+            }
+        });
+        v.extend(sdk.into_iter().chain(home_sdk).map(|s| s.join("platform-tools").join("adb")));
+    }
+    v
 }

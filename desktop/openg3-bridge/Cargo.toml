@@ -11,9 +11,10 @@ description = "OpenG3 Bridge — the studio PC app: goggles status, the Studio o
 openg3-core = { path = "../openg3-core", features = ["ui", "update", "bundled-adb"] }
 eframe = "0.33"
 
-# Windows: the OBS window — the drone's video decoded on the graphics card
-# (Media Foundation + Direct3D 11) for OBS's "Window Capture", without the
-# delay of a media source. Other OSes serve OBS through the Media Source and
-# Browser sources until they get a decoder of their own.
-[target.'cfg(windows)'.dependencies]
+# Windows and macOS: the OBS window — the drone's video decoded on the graphics
+# hardware (Media Foundation + Direct3D 11 on Windows, VideoToolbox on macOS)
+# for OBS's "Window Capture", without the delay of a media source. Other OSes
+# serve OBS through the Media Source and Browser sources until they get a
+# decoder of their own.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 openg3-core = { path = "../openg3-core", features = ["mirror"] }

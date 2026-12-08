@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 use openg3_core::adb::{self, Adb};
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use openg3_core::obs;
 use openg3_core::ui::{self, Poller};
 use openg3_core::{capture, duml, studio, usb};
@@ -76,7 +76,7 @@ struct BridgeApp {
     /// why the last switch to ADB mode failed
     switch_error: Option<String>,
     /// the OBS window, while it is open
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     obs: Option<obs::ObsWindow>,
 }
 
@@ -100,7 +100,7 @@ impl BridgeApp {
             switching: None,
             auto_switch: ui::AutoSwitch::default(),
             switch_error: None,
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             obs: None,
         }
     }
@@ -276,16 +276,16 @@ impl eframe::App for BridgeApp {
                         let stats = self.studio_ctl.stats();
                         let running = stats.is_some();
                         // the OBS window: Windows decodes it so far
-                        #[cfg(windows)]
+                        #[cfg(any(windows, target_os = "macos"))]
                         let obs_window = Some(self.obs.is_some());
-                        #[cfg(not(windows))]
+                        #[cfg(not(any(windows, target_os = "macos")))]
                         let obs_window = None;
                         match ui::studio_output_ui(ui, stats.as_ref(), connected, obs_window) {
                             Some(ui::StudioAction::Start) => self.begin_start(ui.ctx()),
                             Some(ui::StudioAction::Stop) => self.begin_stop(ui.ctx()),
                             Some(ui::StudioAction::Resync) => self.begin_resync(ui.ctx()),
                             Some(ui::StudioAction::ObsWindow) => {
-                                #[cfg(windows)]
+                                #[cfg(any(windows, target_os = "macos"))]
                                 {
                                     self.obs = if self.obs.is_some() { None } else { Some(obs::ObsWindow::default()) };
                                 }
@@ -322,7 +322,7 @@ impl eframe::App for BridgeApp {
         });
 
         // the OBS window, while open (it closes with the Studio output)
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         obs::show(ctx, &mut self.obs, &self.studio_ctl);
 
         // refresh while the output runs or a start is in progress
