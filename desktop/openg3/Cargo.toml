@@ -17,12 +17,12 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 rfd = "0.17"
 
 [features]
-# The on-screen video features — the LiveView & Studio decode window and the
-# PC-window simulator — rely on openg3-core's Windows GPU backend (Media
-# Foundation + Direct3D 11). On by default so the usual Windows build is
-# unchanged. A macOS/Linux build has no backend yet: build it with
-# `--no-default-features` (the device management, mods and settings all work;
-# the video cards are hidden) until a per-OS backend lands. Keep the engine, UI
-# and the Bridge cross-platform — only this feature is Windows-bound.
+# The on-screen video features, on by default. What a build gets depends on its
+# target (build.rs): the LiveView & Studio window on Windows (Media Foundation +
+# Direct3D 11) and macOS (VideoToolbox); PC Mirroring on both (capture and
+# encode on the graphics hardware: Windows.Graphics.Capture + Media Foundation,
+# ScreenCaptureKit + VideoToolbox). On other OSes the feature is inert, the
+# video cards are hidden, and the device management, mods and settings all
+# work. Keep the engine, UI and the Bridge cross-platform.
 default = ["media"]
 media = ["openg3-core/mirror", "openg3-core/sim"]

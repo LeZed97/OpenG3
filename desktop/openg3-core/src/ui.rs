@@ -532,9 +532,10 @@ fn choice_row(ui: &mut egui::Ui, label: &str, id: &str, opts: &[mods::Opt], cur:
 /// job): the windows to offer, the one picked, and the live status to show.
 #[derive(Default)]
 pub struct OverlayPick {
-    /// windows to choose from (HWND, title), refreshed by the app as the list opens
+    /// windows to choose from (id: HWND or CGWindowID, title), refreshed by the
+    /// app as the list opens
     pub windows: Vec<(isize, String)>,
-    /// the window picked, by HWND
+    /// the window picked, by its id
     pub pick: Option<isize>,
     /// the list was open on the last frame (so it is re-read only as it opens)
     pub list_open: bool,
@@ -1116,6 +1117,13 @@ fn address(ui: &mut egui::Ui, value: &str) {
     ui.add_space(2.0);
 }
 
+/// The OBS source that captures the OBS window, per OS.
+#[cfg(not(target_os = "macos"))]
+const OBS_CAPTURE_STEP: &str = "In OBS: Window Capture, window “OpenG3 Studio”, capture method “Windows 10”.";
+#[cfg(target_os = "macos")]
+const OBS_CAPTURE_STEP: &str =
+    "In OBS: macOS Screen Capture, method “Window Capture”, window “OpenG3 Studio” (allow OBS to record the screen).";
+
 /// How to connect OBS, under a collapsed "Connect OBS": through the OBS window
 /// when this build decodes one (`obs_window`), and through the Media Source and
 /// Browser sources. Both servers listen on this PC only (127.0.0.1).
@@ -1124,7 +1132,7 @@ pub(crate) fn studio_obs_help(ui: &mut egui::Ui, obs_window: bool) {
         if obs_window {
             ui.label(egui::RichText::new("The OBS window — the most responsive").strong());
             step(ui, 1, "“Open the OBS window”, above.");
-            step(ui, 2, "In OBS: Window Capture, window “OpenG3 Studio”, capture method “Windows 10”.");
+            step(ui, 2, OBS_CAPTURE_STEP);
             step(ui, 3, "Keep the window open: it may go behind others, but not be minimised.");
             small_note(
                 ui,

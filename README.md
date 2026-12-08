@@ -6,7 +6,7 @@
 
 <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-FF9628?style=for-the-badge&labelColor=1B1924"></a>
 <a href="#get-started"><img alt="Windows: ready" src="https://img.shields.io/badge/windows-ready-FF9628?style=for-the-badge&labelColor=1B1924"></a>
-<a href="#help-wanted"><img alt="macOS: help wanted" src="https://img.shields.io/badge/macos-help_wanted-6E6A7C?style=for-the-badge&labelColor=1B1924"></a>
+<a href="#on-a-mac"><img alt="macOS: beta" src="https://img.shields.io/badge/macos-beta-FF9628?style=for-the-badge&labelColor=1B1924"></a>
 <a href="#get-started"><img alt="Goggles 3 firmware 01.00.1600" src="https://img.shields.io/badge/goggles_3-fw_01.00.1600-FF9628?style=for-the-badge&labelColor=1B1924"></a>
 <a href="#build-from-source"><img alt="Built with Rust and C" src="https://img.shields.io/badge/built_with-rust_%C2%B7_c-FF9628?style=for-the-badge&labelColor=1B1924"></a>
 
@@ -253,7 +253,7 @@ send a pull request ([CONTRIBUTING.md](CONTRIBUTING.md) first):
 
 | What | Where to start |
 |---|---|
-| **macOS** version of both apps | The engine, the interface and the device code already build for macOS (`scripts/check.sh` checks it); what is missing is the video (VideoToolbox decode, ScreenCaptureKit capture for PC Mirroring), the macOS adb and the app bundles. See [ARCHITECTURE.md](docs/ARCHITECTURE.md) → Portability. |
+| **macOS reports** | Both apps run on Apple silicon Macs, PC Mirroring included ([On a Mac](#on-a-mac)), tried on one M3 MacBook with Goggles 3: reports from other Macs, and from the overlay's PC window, are very welcome. |
 | **Analog video mode** | Display only, no RF. My research so far is in [ANALOG.md](docs/ANALOG.md); I may pick it up again in early January 2027, and a pull request that gets there first is very welcome. |
 | **Import your own themes** | Menu and OSD themes of your own, picked from the app and pushed to the goggles like the built-in ones ([assets/themes](assets/themes)). |
 | **Import your own fonts** | Fonts of your own added to the library the installer puts on the goggles ([assets/fonts](assets/fonts)). |
@@ -328,9 +328,31 @@ NDK=/path/to/android-ndk-r27c sh scripts/build-release.sh
 NDK=/path/to/android-ndk-r27c sh scripts/check.sh
 ```
 
-`check.sh` runs clippy with `-D warnings`, the tests and the builds — including a build without the Windows media
-code and, with the `aarch64-apple-darwin` target installed, a **macOS compile check** of both apps (natively on a
-Mac, or from Windows and Linux with the NDK's clang).
+`check.sh` runs clippy with `-D warnings`, the tests and the builds — including a build without the media code
+and, with the `aarch64-apple-darwin` target installed, a **macOS compile check** of both apps (natively on a Mac, or
+from Windows and Linux with the NDK's clang).
+
+### On a Mac
+
+Both apps run on Apple silicon Macs (M1 and later, macOS 11+): the installer, the mod settings, the switch to ADB (no
+driver needed on a Mac) and LiveView & Studio, decoded by VideoToolbox on the chip's media engine. **PC Mirroring and
+the overlay's PC window** need macOS 14 or later: ScreenCaptureKit captures the window and the chip's media engine
+encodes it (VideoToolbox). The first time you open the window list, macOS asks for the **Screen Recording**
+permission (System Settings › Privacy & Security › Screen & System Audio Recording; turn OpenG3 on, then reopen it);
+a rebuild keeps it. Tried with Goggles 3 on an M3 MacBook: the picture plays with nothing dropped, at the window's own
+rate up to the goggles' 100 img/s. To build the two app bundles:
+
+```sh
+brew install --cask android-ndk android-platform-tools
+rustup target add aarch64-unknown-linux-musl
+NDK=/opt/homebrew/share/android-ndk sh scripts/build-macos-app.sh
+open dist/OpenG3.app
+```
+
+This gives `dist/OpenG3.app` and `dist/OpenG3 Bridge.app`, each with adb inside, signed ad hoc for the Mac that built
+them (on another Mac, the first launch needs a right-click › **Open**). `UNIVERSAL=1` adds Intel Macs. They do not
+update themselves: build them again from a newer checkout. For the Studio's OBS window, OBS's *macOS Screen Capture*
+source captures the "OpenG3 Studio" window.
 
 ### Repository layout
 

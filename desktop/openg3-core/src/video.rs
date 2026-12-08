@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 OpenG3 contributors
 
-//! Decoding of the goggles' streams with Windows' own decoders (Media
-//! Foundation, [`crate::mfdec`]): on the graphics card, else the processor.
+//! Decoding of the goggles' streams with the OS's own decoders — Windows'
+//! Media Foundation (`mfdec`), macOS's VideoToolbox (`vtdec`): on the graphics
+//! hardware, else the processor.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
@@ -11,7 +12,11 @@ use std::time::Instant;
 use eframe::egui::{self, Color32, ColorImage};
 
 use crate::h264::Codec;
-use crate::mfdec::{Mf, Nv12};
+#[cfg(windows)]
+use crate::mfdec::Mf;
+use crate::nv12::Nv12;
+#[cfg(target_os = "macos")]
+use crate::vtdec::Mf;
 use crate::stream::{Stats, LIVE};
 
 /// One decoded picture.
@@ -26,7 +31,7 @@ impl Pic<'_> {
     pub fn to_image(&self) -> ColorImage {
         let (w, h) = self.size();
         let mut img = ColorImage::filled([w, h], Color32::BLACK);
-        crate::mfdec::nv12_to_rgba(&self.0, img.as_raw_mut());
+        crate::nv12::nv12_to_rgba(&self.0, img.as_raw_mut());
         img
     }
 
@@ -56,7 +61,7 @@ pub struct Decoder {
 }
 
 impl Decoder {
-    /// A decoder for `codec`: Windows', on the graphics card when `gpu` and it
+    /// A decoder for `codec`: the OS's, on the graphics hardware when `gpu` and it
     /// can, else on the processor.
     pub fn new(codec: Codec, gpu: bool) -> Result<Self, String> {
         let mf = Mf::new(codec, gpu).or_else(|e| if gpu { Mf::new(codec, false) } else { Err(e) })?;
@@ -72,10 +77,12 @@ impl Decoder {
             // A stream joined in the middle has no full picture to start from:
             // start the decoder on a grey one (what the goggles' own decoder
             // does), else it holds pictures back for seconds and shows wrong
-            // colours.
+            // colours. (VideoToolbox starts on a grey picture of its own, in
+            // the stream's SPS: see `vtdec`.)
             Codec::H264 => {
                 if let Some(size) = crate::h264::sps_size(unit) {
                     if self.primed != Some(size) {
+                        #[cfg(windows)]
                         if let Some(idr) = crate::h264::grey_idr(size.0, size.1) {
                             let _ = m.decode(&idr, -1);
                         }

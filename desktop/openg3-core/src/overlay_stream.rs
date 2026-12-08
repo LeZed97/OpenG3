@@ -5,8 +5,9 @@
 //! overlay corner (not full screen, unlike [`crate::sim`]).
 //!
 //! The corner is small (480×270), so there is no encoder: we capture the window
-//! (Windows.Graphics.Capture, on the graphics card), scale it to 480×270 with the
-//! card's video processor (filtered, the window's shape kept), read that back
+//! and scale it to 480×270 on the graphics hardware (filtered, the window's
+//! shape kept) — Windows.Graphics.Capture and the card's video processor on
+//! Windows ([`win`]), ScreenCaptureKit on macOS ([`mac`]) — read that back
 //! and send it as I420 (a full-size luma plane, chroma at half
 //! size each way: 1.5 bytes a pixel instead of BGRA's 4, which held the corner
 //! to about 20 pictures a second on the tunnel; at this size the halved chroma
@@ -14,9 +15,8 @@
 //! (the flag tells the overlay mod the format) through `adb forward` and a toybox
 //! nc bridge into a FIFO the overlay mod reads (goggles/mods/theme/overlay.c,
 //! `pc_thread`), which turns it back into the overlay buffers the camera path
-//! draws. Windows only hands us a picture when the window actually changes, so a
-//! still window costs nothing on the tunnel.
-#![cfg(windows)]
+//! draws. Both OSes only hand us a picture when the window actually changes, so
+//! a still window costs nothing on the tunnel.
 
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -24,13 +24,18 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use windows::Win32::Graphics::Direct3D11::*;
-use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
-use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
-
 use crate::adb::Adb;
 use crate::latency::{DisplayProbe, MARK};
-use crate::sim::{device_on, feedback_loop, qpc_100ns, Capture, Fit, SimStats};
+use crate::sim::{clock_100ns, feedback_loop, SimStats};
+
+#[cfg(target_os = "macos")]
+mod mac;
+#[cfg(windows)]
+mod win;
+#[cfg(target_os = "macos")]
+use mac::Source;
+#[cfg(windows)]
+use win::Source;
 
 /// The FIFO the overlay mod reads (made by our nc bridge below; the mod opens it
 /// read-only and blocks until the bridge opens the write end).
@@ -127,7 +132,7 @@ impl Streamer {
         let handle = {
             let (running, stats, rtt) = (running.clone(), stats.clone(), rtt.clone());
             thread::spawn(move || {
-                let r = unsafe { stream(hwnd, sock, &running, &stats, &rtt, &probe, &tx) };
+                let r = stream(hwnd, sock, &running, &stats, &rtt, &probe, &tx);
                 let mut s = stats.lock().unwrap();
                 if let Err(e) = r {
                     let _ = tx.send(Err(e.clone()));
@@ -179,25 +184,6 @@ impl Drop for Streamer {
             self.stop();
         }
     }
-}
-
-/// A CPU-readable texture of the picture sent (SEND_W×SEND_H BGRA).
-unsafe fn readback(dev: &ID3D11Device) -> Result<ID3D11Texture2D, String> {
-    let desc = D3D11_TEXTURE2D_DESC {
-        Width: SEND_W,
-        Height: SEND_H,
-        MipLevels: 1,
-        ArraySize: 1,
-        Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
-        Usage: D3D11_USAGE_STAGING,
-        BindFlags: 0,
-        CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
-        MiscFlags: 0,
-    };
-    let mut t = None;
-    dev.CreateTexture2D(&desc, None, Some(&mut t)).map_err(|e| crate::sim::err("readback texture", e))?;
-    t.ok_or_else(|| "readback texture".to_string())
 }
 
 /// Whether a picture arriving `now` may go, the stream paced to FPS_CAP on
@@ -277,7 +263,7 @@ fn mark_i420(yuv: &mut [u8], white: bool) {
 
 /// The worker: capture, scale and send until `running` drops or the stream
 /// breaks. `ready` reports once the first picture is captured (or why not).
-unsafe fn stream(
+fn stream(
     hwnd: isize,
     mut sock: std::net::TcpStream,
     running: &AtomicBool,
@@ -286,14 +272,12 @@ unsafe fn stream(
     probe: &DisplayProbe,
     ready: &mpsc::Sender<Result<(), String>>,
 ) -> Result<(), String> {
-    let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-    let (dev, ctx) = device_on(0)?;
-    let mut cap = Capture::new(&dev, hwnd)?;
+    let mut src = Source::open(hwnd)?;
 
     // wait for the first picture (a minimized window never sends one)
     let t0 = Instant::now();
     loop {
-        if cap.newest().is_some() {
+        if src.newest()?.is_some() {
             break;
         }
         if !running.load(Ordering::Relaxed) {
@@ -307,8 +291,6 @@ unsafe fn stream(
     let _ = ready.send(Ok(()));
 
     let min_gap = Duration::from_nanos(1_000_000_000 / FPS_CAP as u64);
-    let mut fit = Fit::new(&dev, &ctx, (SEND_W, SEND_H), DXGI_FORMAT_B8G8R8A8_UNORM, 1)?;
-    let rb = readback(&dev)?;
     let mut out = vec![0u8; (SEND_W * SEND_H) as usize * 4];
     let mut yuv = vec![0u8; (SEND_W * SEND_H) as usize * 3 / 2];
     let (mut sent, mut bytes, mut lat_sum, mut lat_n) = (0u64, 0u64, 0f64, 0u32);
@@ -323,14 +305,14 @@ unsafe fn stream(
         // overlay echoes it at once, measuring the feedback's own return trip.
         if last_ping.elapsed() >= Duration::from_millis(200) {
             ping_seq = ping_seq.wrapping_add(1);
-            let now_us = (qpc_100ns() / 10) as u64;
+            let now_us = (clock_100ns() / 10) as u64;
             if sock.write_all(&header(0, 0, ping_seq)).is_ok() {
                 rtt.lock().unwrap().on_ping(ping_seq, now_us);
             }
             last_ping = Instant::now();
         }
         // the newest picture since last look (older ones are dropped on purpose)
-        let Some((_frame, tex, w, h, shot)) = cap.newest() else {
+        let Some((pic, shot)) = src.newest()? else {
             // a still window during a measurement: the last picture again as
             // its square changes colour (composed now), and once more without
             // it when the measurement is over
@@ -360,19 +342,11 @@ unsafe fn stream(
         }
         last_send = now;
 
-        // scaled to the overlay's size on the card, then read back
-        let small = fit.convert(&tex, w, h, FPS_CAP)?;
-        ctx.CopyResource(&rb, &small);
-        let mut map = D3D11_MAPPED_SUBRESOURCE::default();
-        ctx.Map(&rb, 0, D3D11_MAP_READ, 0, Some(&mut map)).map_err(|e| crate::sim::err("readback", e))?;
-        let row = SEND_W as usize * 4;
-        for (y, dst) in out.chunks_exact_mut(row).enumerate() {
-            std::ptr::copy_nonoverlapping((map.pData as *const u8).add(y * map.RowPitch as usize), dst.as_mut_ptr(), row);
-        }
-        ctx.Unmap(&rb, 0);
+        // scaled to the overlay's size on the graphics hardware, then read back
+        src.read(&pic, &mut out)?;
         to_i420(&out, &mut yuv);
         // a latency measurement to the goggles' screen: its square
-        let ago = shot.map_or(0, |t| ((qpc_100ns() - t).max(0) / 10) as u64);
+        let ago = shot.map_or(0, |t| ((clock_100ns() - t).max(0) / 10) as u64);
         marked = probe.mark(ago);
         if let Some(white) = marked {
             mark_i420(&mut yuv, white);
@@ -386,7 +360,7 @@ unsafe fn stream(
         sent += 1;
         bytes += (8 + yuv.len()) as u64;
         if let Some(shot) = shot {
-            let ms = (qpc_100ns() - shot) as f64 / 10_000.0;
+            let ms = (clock_100ns() - shot) as f64 / 10_000.0;
             if (0.0..2000.0).contains(&ms) {
                 lat_sum += ms;
                 lat_n += 1;
@@ -395,7 +369,7 @@ unsafe fn stream(
 
         if t_stat.elapsed() >= Duration::from_secs(1) {
             let dt = t_stat.elapsed().as_secs_f32();
-            let e2e = rtt.lock().unwrap().ms((qpc_100ns() / 10) as u64);
+            let e2e = rtt.lock().unwrap().ms((clock_100ns() / 10) as u64);
             let mut s = stats.lock().unwrap();
             s.fps = (sent - sent0) as f32 / dt;
             s.mbps = (bytes - bytes0) as f32 * 8.0 / dt / 1_000_000.0;

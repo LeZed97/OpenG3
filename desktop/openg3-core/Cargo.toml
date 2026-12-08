@@ -5,7 +5,7 @@ version.workspace = true
 edition = "2021"
 license = "AGPL-3.0-or-later"
 repository.workspace = true
-description = "OpenG3 Core — the engine shared by both apps: ADB and USB, device status, the Studio, the shared interface, the Windows video backends, updates."
+description = "OpenG3 Core — the engine shared by both apps: ADB and USB, device status, the Studio, the shared interface, the Windows and macOS video backends, updates."
 
 [dependencies]
 # The engine (adb / device / proc / studio / ts / h264 / capture) is std-only
@@ -56,6 +56,21 @@ windows = { version = "0.61", optional = true, features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
+# `sim` feature (macOS): ScreenCaptureKit (window capture, scaled on the GPU)
+# behind PC Mirroring and the overlay's PC window; the H.264 encoder
+# (VideoToolbox) is reached through hand-written C bindings, like vtdec.rs.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { version = "0.6", optional = true }
+block2 = { version = "0.6", optional = true }
+dispatch2 = { version = "0.3", optional = true, default-features = false, features = ["std", "objc2"] }
+objc2-foundation = { version = "0.3", optional = true, default-features = false, features = ["std", "NSArray", "NSEnumerator", "NSError", "NSString", "NSProcessInfo"] }
+objc2-core-foundation = { version = "0.3", optional = true, default-features = false, features = ["std", "CFCGTypes", "CFString"] }
+objc2-core-media = { version = "0.3", optional = true, default-features = false, features = ["std", "CMSampleBuffer", "CMTime", "CMBase"] }
+objc2-core-graphics = { version = "0.3", optional = true, default-features = false, features = ["std", "CGColor"] }
+objc2-screen-capture-kit = { version = "0.3", optional = true, default-features = false, features = [
+    "std", "SCShareableContent", "SCStream", "block2", "dispatch2", "libc", "objc2-core-foundation", "objc2-core-graphics", "objc2-core-media",
+] }
+
 [[example]]
 name = "studio_probe"
 required-features = ["mirror"]
@@ -65,11 +80,21 @@ ui = ["dep:eframe"]
 update = ["dep:ureq", "dep:serde"]
 snapshot = ["ui", "dep:egui_kittest", "dep:image"]
 # the LiveView & Studio window: the goggles' screen with their remote, and the
-# Studio output with its OBS window and instant join (Windows only)
+# Studio output with its OBS window and instant join (Windows and macOS)
 mirror = ["ui", "dep:windows"]
 # the PC-window simulator: capture a PC window, encode on the graphics card, and
-# play it full-screen in the goggles (Windows only)
-sim = ["dep:windows"]
+# play it full-screen in the goggles (Windows and macOS)
+sim = [
+    "dep:windows",
+    "dep:objc2",
+    "dep:block2",
+    "dep:dispatch2",
+    "dep:objc2-foundation",
+    "dep:objc2-core-foundation",
+    "dep:objc2-core-media",
+    "dep:objc2-core-graphics",
+    "dep:objc2-screen-capture-kit",
+]
 # Windows: the adb redistributable embedded in the app (third_party/adb/win,
 # staged by build.rs) and extracted at run time, so the PC needs nothing else
 bundled-adb = []

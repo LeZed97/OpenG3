@@ -550,7 +550,7 @@ pub fn install_and_reboot(adb: &Adb, log: Log, fresh: bool, progress: Progress) 
 /// Put the embedded `g3stream` on the goggles (verified, skipped if identical):
 /// the LiveView & Studio window's relay, clock and remote. Media backend only
 /// (the window that uses it is Windows-gated).
-#[cfg(feature = "media")]
+#[cfg(liveview)]
 pub fn ensure_streamer(adb: &Adb) -> Result<(), String> {
     let f = DEV_FILES.iter().find(|f| f.name == "g3stream").ok_or("g3stream not embedded")?;
     provision::push_verified(adb, f.name, f.data, f.dest, f.mode)
@@ -561,7 +561,7 @@ pub fn ensure_streamer(adb: &Adb) -> Result<(), String> {
 /// the tap (a no-op when it already runs; else the goggles' video stops for a
 /// few seconds — on the ground only). Media backend only (the window that uses
 /// it is Windows-gated); the Bridge has its own [`openg3_core::capture::ensure_running`].
-#[cfg(feature = "media")]
+#[cfg(liveview)]
 pub fn start_capture(adb: &Adb, log: Log) -> Result<(), String> {
     provision::ensure_permissive(adb, log)?;
     deploy_files(adb, DEV_FILES, log)?;
