@@ -77,7 +77,9 @@ impl Poller {
         let shared = Arc::new(Mutex::new(Snapshot::default()));
         let s = shared.clone();
         std::thread::spawn(move || {
-            let adb = Adb::new(adb::locate());
+            // Use the bundled adb, just like the app's device actions: a release
+            // must not need a separate adb beside the exe or on PATH to poll status.
+            let adb = Adb::new(adb::bundled());
             adb.start_server();
             loop {
                 let usb = crate::usb::scan().mode;
